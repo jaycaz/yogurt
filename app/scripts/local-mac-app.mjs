@@ -2,7 +2,8 @@
 // checkout, swaps in this checkout's out/ (scripts/build-js-only.sh) and the yogurt-mac helper (resources/bin), fixes the
 // asar integrity hash in Info.plist, and signs the copy ad hoc. The other helpers (whisper, parakeet, audio) are kept.
 //   node scripts/local-mac-app.mjs [/Applications/Yogurt.app] [dist-local/Yogurt.app]
-// The copy is ad hoc signed, so macOS asks again for Accessibility, Microphone and the other permissions once.
+// A new signature means macOS asks again for Accessibility, Microphone and the other permissions once
+// (`tccutil reset Accessibility so.yogurt.app` clears a stale Accessibility entry).
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
@@ -49,7 +50,11 @@ run('/usr/libexec/PlistBuddy', ['-c', `Set :ElectronAsarIntegrity:Resources/app.
 
 cpSync(join(app, 'resources', 'bin', 'yogurt-mac'), join(res, 'bin', 'yogurt-mac'))
 
-// ad hoc, without the hardened runtime: no team ID, so library validation would refuse the app's own frameworks
-run('/usr/bin/codesign', ['--force', '--deep', '--sign', '-', to])
+// Signed with this Mac's Apple Development certificate when it has one, so the designated requirement stays the same
+// from one build to the next and macOS keeps the Accessibility grant (an ad hoc signature is a new app to it each time,
+// and a stale grant shows as on in System Settings while the app is refused). Ad hoc otherwise. No hardened runtime.
+const identity = execFileSync('/usr/bin/security', ['find-identity', '-p', 'codesigning', '-v']).toString()
+  .match(/\) ([0-9A-F]{40}) "Apple Development/)?.[1] ?? '-'
+run('/usr/bin/codesign', ['--force', '--deep', '--sign', identity, to])
 run('/usr/bin/codesign', ['--verify', '--deep', '--strict', to])
 console.log(`built ${to} (asar ${hash.slice(0, 12)})`)
